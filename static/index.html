@@ -529,11 +529,35 @@ function revalidateMath() {
 
     // Find qty, rate, amount columns
     let qtyCol = null, rateCol = null, amtCol = null;
+    const rateCandidates = [];
     for (const c of cols) {
         const cl = c.toLowerCase();
         if (!qtyCol && (cl.includes('qty') || cl.includes('quantity'))) qtyCol = c;
-        else if (!rateCol && (cl.includes('rate') || cl.includes('price') || cl.includes('mrp'))) rateCol = c;
+        else if (cl.includes('rate') || cl.includes('price') || cl.includes('mrp')) rateCandidates.push(c);
         else if (!amtCol && (cl.includes('amount') || cl.includes('total') || cl.includes('value')) && !cl.includes('gst') && !cl.includes('tax')) amtCol = c;
+    }
+    // Pick the Rate column that has unit prices, not GST percentages
+    function isPctColumn(col) {
+        let pct = 0, total = 0;
+        for (const row of editedRows.slice(0, 20)) {
+            const v = String(row[col] || '').trim();
+            if (!v) continue;
+            total++;
+            if (v.includes('%')) { pct++; }
+            else { const n = parseNumber(v); if (n !== null && n <= 28) pct++; }
+        }
+        return total > 0 && pct / total > 0.7;
+    }
+    for (const c of rateCandidates) {
+        const cl = c.toLowerCase();
+        if (cl.includes('gst') || cl.includes('tax')) continue;
+        if (!isPctColumn(c)) { rateCol = c; break; }
+    }
+    if (!rateCol) {
+        for (const c of rateCandidates) {
+            const cl = c.toLowerCase();
+            if (!cl.includes('gst') && !cl.includes('tax')) { rateCol = c; break; }
+        }
     }
 
     if (!qtyCol || !rateCol || !amtCol) return;

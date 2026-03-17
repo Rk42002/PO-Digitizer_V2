@@ -7,7 +7,15 @@
       "Bash(curl -s http://localhost:8000/)",
       "Bash(pkill -f \"uvicorn main:app\")",
       "Bash(curl -s http://localhost:8000/api/check-key)",
-      "Bash(pwdx 48780)"
+      "Bash(pwdx 48780)",
+      "Bash(gh repo:*)",
+      "Bash(brew list:*)",
+      "Bash(brew install:*)",
+      "Bash(ssh -T git@github.com -o ConnectTimeout=10)",
+      "Bash(curl -s --connect-timeout 10 https://github.com)",
+      "Bash(ping -c 2 -t 5 github.com)",
+      "Bash(lsof -ti:8000)",
+      "Bash(xargs kill:*)"
     ]
   }
 }

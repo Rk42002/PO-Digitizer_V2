@@ -212,24 +212,60 @@ def _parse_qty_number(val: str) -> float | None:
     return None
 
 
+def _is_percentage_column(rows: list[dict], col: str) -> bool:
+    """Check if a column's values look like percentages (e.g., '5%', '18%', '0%')."""
+    pct_count = 0
+    total = 0
+    for row in rows[:20]:  # Check first 20 rows
+        val = str(row.get(col, "")).strip()
+        if not val:
+            continue
+        total += 1
+        if "%" in val:
+            pct_count += 1
+        else:
+            num = _parse_number(val)
+            if num is not None and num <= 28:  # GST rates are 0, 5, 12, 18, 28
+                pct_count += 1
+    return total > 0 and pct_count / total > 0.7
+
+
 def validate_math(rows: list[dict], columns: list[str]) -> list[dict]:
     """Check Qty x Rate ~ Amount for each row. Return list of mismatches.
 
     Uses fuzzy column name matching to find Quantity, Rate, Amount columns.
+    Distinguishes unit-price Rate from GST Rate by checking column values.
     """
     qty_col = rate_col = amt_col = sno_col = name_col = None
+    rate_candidates = []
     for c in columns:
         cl = c.lower().strip()
         if any(k in cl for k in ("qty", "quantity")):
             qty_col = c
         elif any(k in cl for k in ("rate", "unit price", "price", "mrp")):
-            rate_col = c
+            rate_candidates.append(c)
         elif any(k in cl for k in ("amount", "total", "value")) and "gst" not in cl and "tax" not in cl:
             amt_col = c
         elif any(k in cl for k in ("s.no", "sno", "sr", "serial", "sl", "si no")):
             sno_col = c
         elif any(k in cl for k in ("item", "name", "description", "particular", "goods")):
             name_col = c
+
+    # Pick the Rate column that has actual unit prices, not GST percentages
+    for c in rate_candidates:
+        cl = c.lower().strip()
+        if "gst" in cl or "tax" in cl:
+            continue  # Skip columns explicitly named GST/Tax
+        if not _is_percentage_column(rows, c):
+            rate_col = c
+            break
+    # Fallback: if all candidates look like percentages, pick the first non-GST one
+    if not rate_col:
+        for c in rate_candidates:
+            cl = c.lower().strip()
+            if "gst" not in cl and "tax" not in cl:
+                rate_col = c
+                break
 
     if not (qty_col and rate_col and amt_col):
         return []
