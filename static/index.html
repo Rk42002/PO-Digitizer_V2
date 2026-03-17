@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PO Digitizer V2</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .dropzone { transition: all 0.2s; }
+        .dropzone.dragover { border-color: #2563eb; background: #eff6ff; }
+        .spinner { animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .fade-in { animation: fadeIn 0.25s ease-in; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        .low-confidence { background-color: #fef3c7 !important; }
+        .math-error { background-color: #fee2e2 !important; }
+        .step-num { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
+                    border-radius: 50%; font-size: 13px; font-weight: 600; background: #e5e7eb; color: #6b7280; flex-shrink: 0; }
+        .step.active .step-num { background: #2563eb; color: white; }
+        .step.done .step-num { background: #16a34a; color: white; }
+        .step.active .step-lbl { color: #1d4ed8; font-weight: 600; }
+        .step.done .step-lbl { color: #16a34a; }
+        .step-lbl { font-size: 14px; color: #6b7280; }
+        .step-line { flex: 1; height: 2px; background: #e5e7eb; min-width: 24px; }
+        td[contenteditable="true"] { outline: 2px solid #2563eb; background: #eff6ff; }
+        .editable-cell { cursor: pointer; }
+        .editable-cell:hover { background: #f3f4f6; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+
+<!-- Header -->
+<header class="bg-white border-b border-gray-200 px-6 py-4">
+    <div class="max-w-6xl mx-auto flex items-center gap-3">
+        <div class="w-10 h-10 bg-blue-600 rounded-lg flex items-center justify-center">
+            <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+            </svg>
+        </div>
+        <div>
+            <h1 class="text-xl font-bold text-gray-900">PO Digitizer</h1>
+            <p class="text-sm text-gray-500">Upload PO images &rarr; Review data &rarr; Export to template</p>
+        </div>
+        <button onclick="toggleSettings()" class="ml-auto p-2 text-gray-400 hover:text-gray-700 transition" title="Settings">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+            </svg>
+        </button>
+    </div>
+</header>
+
+<!-- API Key Banner -->
+<div id="key-banner" class="hidden bg-amber-50 border-b border-amber-200 px-6 py-3">
+    <div class="max-w-6xl mx-auto flex items-center gap-3">
+        <svg class="w-5 h-5 text-amber-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/>
+        </svg>
+        <span class="text-sm text-amber-800">Anthropic API key required.</span>
+        <input type="password" id="key-input" placeholder="sk-ant-..."
+               class="flex-1 max-w-sm px-3 py-1.5 text-sm border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+        <button onclick="saveKey()" class="px-4 py-1.5 bg-amber-600 text-white text-sm font-medium rounded-lg hover:bg-amber-700 transition">Save</button>
+        <span id="key-status" class="text-xs text-green-700 hidden"></span>
+    </div>
+</div>
+
+<!-- Settings Panel -->
+<div id="settings-panel" class="hidden bg-gray-100 border-b border-gray-200 px-6 py-4">
+    <div class="max-w-6xl mx-auto">
+        <div class="flex items-center gap-3">
+            <label class="text-sm font-medium text-gray-700">Anthropic API Key:</label>
+            <input type="password" id="settings-key-input" placeholder="sk-ant-..."
+                   class="flex-1 max-w-md px-3 py-1.5 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <button onclick="saveKeyFromSettings()" class="px-4 py-1.5 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition">Save</button>
+            <span id="settings-key-status" class="text-xs text-green-700 hidden"></span>
+        </div>
+        <p class="text-xs text-gray-500 mt-1">Stored in-memory only. Never leaves your machine.</p>
+    </div>
+</div>
+
+<main class="max-w-6xl mx-auto px-6 py-8">
+
+    <!-- Steps -->
+    <div class="flex items-center gap-2 mb-8" id="steps">
+        <div class="step active flex items-center gap-1.5" data-step="1"><span class="step-num">1</span><span class="step-lbl">Upload</span></div>
+        <div class="step-line"></div>
+        <div class="step flex items-center gap-1.5" data-step="2"><span class="step-num">2</span><span class="step-lbl">Review</span></div>
+        <div class="step-line"></div>
+        <div class="step flex items-center gap-1.5" data-step="3"><span class="step-num">3</span><span class="step-lbl">Convert</span></div>
+    </div>
+
+    <!-- ==================== STEP 1: UPLOAD ==================== -->
+    <div id="sec-upload" class="fade-in">
+        <div class="bg-white rounded-xl border border-gray-200 p-6 max-w-lg mx-auto">
+            <h2 class="font-semibold text-gray-900 mb-1">Upload PO / Invoice Images</h2>
+            <p class="text-sm text-gray-500 mb-4">Select 1-4 images of the same bill (for multi-page documents)</p>
+            <div id="drop-input" class="dropzone border-2 border-dashed border-gray-300 rounded-lg p-8 text-center cursor-pointer hover:border-blue-400">
+                <svg class="mx-auto w-12 h-12 text-gray-400 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                          d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                </svg>
+                <p class="text-sm text-gray-600">Drag &amp; drop or <span class="text-blue-600 font-medium">browse</span></p>
+                <p class="text-xs text-gray-400 mt-1">JPG, PNG, WEBP — up to 4 images</p>
+                <input type="file" id="file-input" class="hidden" accept=".jpg,.jpeg,.png,.webp,.gif,.bmp,.tiff" multiple>
+            </div>
+            <div id="info-input" class="hidden mt-3 p-3 bg-blue-50 rounded-lg">
+                <div id="file-list-input" class="flex flex-col gap-1"></div>
+                <button onclick="clearFiles()" class="mt-2 text-xs text-blue-600 hover:text-blue-800 font-medium">Remove all</button>
+            </div>
+            <div class="mt-6 text-center">
+                <button id="btn-extract" onclick="extractData()" disabled
+                        class="px-8 py-3 bg-blue-600 text-white font-semibold rounded-lg disabled:opacity-40 disabled:cursor-not-allowed hover:bg-blue-700 transition">
+                    Extract Data
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== PROCESSING ==================== -->
+    <div id="sec-processing" class="hidden fade-in text-center py-16">
+        <div class="spinner w-12 h-12 border-4 border-blue-200 border-t-blue-600 rounded-full mx-auto mb-4"></div>
+        <h2 class="text-lg font-semibold text-gray-900">Analyzing your document...</h2>
+        <p class="text-sm text-gray-500 mt-1">Extracting line items — this may take 15-30 seconds</p>
+    </div>
+
+    <!-- ==================== STEP 2: REVIEW ==================== -->
+    <div id="sec-review" class="hidden fade-in">
+
+        <!-- Summary -->
+        <div class="bg-white rounded-xl border border-gray-200 p-4 mb-4 flex items-center gap-4">
+            <div class="w-10 h-10 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0">
+                <svg class="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                </svg>
+            </div>
+            <div>
+                <p id="txt-summary" class="font-medium text-gray-900"></p>
+                <p id="txt-doctype" class="text-sm text-gray-500"></p>
+            </div>
+        </div>
+
+        <!-- Warnings -->
+        <div id="sec-warnings" class="hidden mb-4">
+            <div class="bg-amber-50 border border-amber-200 rounded-xl p-4">
+                <h3 class="font-semibold text-amber-900 mb-2 text-sm">Warnings</h3>
+                <ul id="warnings-list" class="text-sm text-amber-800 list-disc pl-5"></ul>
+            </div>
+        </div>
+
+        <!-- Math Errors -->
+        <div id="sec-math-errors" class="hidden mb-4">
+            <div class="bg-red-50 border border-red-200 rounded-xl p-4">
+                <h3 class="font-semibold text-red-900 mb-2 text-sm">Math Mismatches (Qty x Rate != Amount)</h3>
+                <ul id="math-errors-list" class="text-sm text-red-800 list-disc pl-5"></ul>
+                <p class="text-xs text-red-600 mt-2">Rows highlighted in red below. Click cells to correct values.</p>
+            </div>
+        </div>
+
+        <!-- Editable Table -->
+        <div class="bg-white rounded-xl border border-gray-200 overflow-hidden mb-4">
+            <div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
+                <h3 class="font-semibold text-gray-900">Extracted Data <span class="text-sm font-normal text-gray-500">(click any cell to edit)</span></h3>
+                <span id="txt-rowcount" class="text-sm text-gray-500"></span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm" id="review-table">
+                    <thead id="tbl-head" class="bg-gray-50"></thead>
+                    <tbody id="tbl-body"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Row Actions -->
+        <div class="flex items-center gap-3 mb-6">
+            <button onclick="addRow()" class="px-4 py-2 bg-gray-100 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-200 transition">
+                + Add Row
+            </button>
+            <button onclick="downloadCSV()" class="px-4 py-2 bg-gray-100 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-200 transition inline-flex items-center gap-1">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                </svg>
+                Download CSV
+            </button>
+            <div class="flex-1"></div>
+            <button onclick="confirmData()" class="px-6 py-2.5 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition">
+                Confirm &amp; Proceed to Template Mapping &rarr;
+            </button>
+        </div>
+    </div>
+
+    <!-- ==================== STEP 3: CONVERT ==================== -->
+    <div id="sec-convert" class="hidden fade-in">
+
+        <!-- Template Upload -->
+        <div id="sec-template-upload" class="bg-white rounded-xl border border-gray-200 p-6 max-w-lg mx-auto mb-6">
+            <h2 class="font-semibold text-gray-900 mb-1">Upload Bulk Upload Template</h2>
+            <p class="text-sm text-gray-500 mb-4">The restaurant's Excel template with column headers</p>
+            <div id="drop-template" class="dropzone border-2 border-dashed border-gray-300 rounded-lg p-8 text-center cursor-pointer hover:border-blue-400">
+                <svg class="mx-auto w-12 h-12 text-gray-400 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                          d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/>
+                </svg>
+                <p class="text-sm text-gray-600">Drag &amp; drop or <span class="text-blue-600 font-medium">browse</span></p>
+                <p class="text-xs text-gray-400 mt-1">XLSX only</p>
+                <input type="file" id="file-template" class="hidden" accept=".xlsx,.xls">
+            </div>
+            <div id="info-template" class="hidden mt-3 p-3 bg-blue-50 rounded-lg flex items-center gap-2">
+                <svg class="w-5 h-5 text-blue-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                <span id="name-template" class="text-sm text-blue-800 font-medium truncate"></span>
+                <button onclick="clearTemplate()" class="ml-auto text-blue-600 hover:text-blue-800 text-lg leading-none">&times;</button>
+            </div>
+            <div class="mt-6 text-center">
+                <button id="btn-convert" onclick="convertToTemplate()" disabled
+                        class="px-8 py-3 bg-blue-600 text-white font-semibold rounded-lg disabled:opacity-40 disabled:cursor-not-allowed hover:bg-blue-700 transition">
+                    Map Columns
+                </button>
+            </div>
+        </div>
+
+        <!-- Mapping UI -->
+        <div id="sec-mapping" class="hidden">
+            <div class="bg-white rounded-xl border border-gray-200 p-6 mb-6">
+                <h3 class="font-semibold text-gray-900 mb-4">Column Mapping</h3>
+                <p class="text-sm text-gray-500 mb-4">Auto-detected mappings shown below. Adjust as needed.</p>
+                <div id="mapping-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+                <div class="mt-4 text-right">
+                    <button onclick="applyMapping()" class="px-6 py-2.5 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition">
+                        Apply Mapping &amp; Preview
+                    </button>
+                </div>
+            </div>
+
+            <!-- Mapped Preview -->
+            <div id="sec-mapped-preview" class="hidden">
+                <div class="bg-white rounded-xl border border-gray-200 overflow-hidden mb-6">
+                    <div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
+                        <h3 class="font-semibold text-gray-900">Mapped Data Preview</h3>
+                        <span id="txt-mapped-rowcount" class="text-sm text-gray-500"></span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm">
+                            <thead id="mapped-tbl-head" class="bg-gray-50"></thead>
+                            <tbody id="mapped-tbl-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="text-center flex items-center justify-center gap-4">
+                    <button onclick="downloadExcel()"
+                            class="px-8 py-3 bg-green-600 text-white font-semibold rounded-lg hover:bg-green-700 transition inline-flex items-center gap-2">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                  d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                        </svg>
+                        Download Final Excel
+                    </button>
+                    <button onclick="startOver()" class="px-6 py-3 text-gray-600 font-medium hover:text-gray-900 transition">
+                        Start Over
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== ERROR ==================== -->
+    <div id="sec-error" class="hidden fade-in">
+        <div class="bg-red-50 border border-red-200 rounded-xl p-6 text-center">
+            <svg class="w-12 h-12 text-red-400 mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+            <h3 class="font-semibold text-red-900">Something went wrong</h3>
+            <p id="txt-error" class="text-sm text-red-700 mt-1"></p>
+            <button onclick="startOver()" class="mt-4 px-6 py-2 bg-red-600 text-white font-medium rounded-lg hover:bg-red-700 transition">
+                Try Again
+            </button>
+        </div>
+    </div>
+
+</main>
+
+<script>
+// ===========================================================================
+// STATE
+// ===========================================================================
+let sessionId = null;
+let currentColumns = [];
+let editedRows = [];
+let mathErrorRows = new Set();
+let lowConfCells = [];
+let templateColumns = [];
+let currentMapping = {};
+
+// ===========================================================================
+// API KEY
+// ===========================================================================
+async function checkKey() {
+    try {
+        const res = await fetch('/api/check-key');
+        const data = await res.json();
+        if (!data.has_key) document.getElementById('key-banner').classList.remove('hidden');
+        else document.getElementById('key-banner').classList.add('hidden');
+    } catch(e) {}
+}
+async function saveKey() {
+    const key = document.getElementById('key-input').value.trim();
+    if (!key) return;
+    try {
+        const res = await fetch('/api/set-key', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({api_key: key}) });
+        if (res.ok) {
+            document.getElementById('key-banner').classList.add('hidden');
+            document.getElementById('key-status').textContent = 'Saved!';
+            document.getElementById('key-status').classList.remove('hidden');
+        }
+    } catch(e) { alert('Failed to save key'); }
+}
+async function saveKeyFromSettings() {
+    const key = document.getElementById('settings-key-input').value.trim();
+    if (!key) return;
+    try {
+        const res = await fetch('/api/set-key', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({api_key: key}) });
+        if (res.ok) {
+            const data = await res.json();
+            document.getElementById('settings-key-status').textContent = 'Saved! Key: ' + data.masked;
+            document.getElementById('settings-key-status').classList.remove('hidden');
+            document.getElementById('key-banner').classList.add('hidden');
+            setTimeout(() => document.getElementById('settings-key-status').classList.add('hidden'), 3000);
+        }
+    } catch(e) { alert('Failed to save key'); }
+}
+function toggleSettings() { document.getElementById('settings-panel').classList.toggle('hidden'); }
+checkKey();
+
+// ===========================================================================
+// SECTIONS & STEPS
+// ===========================================================================
+const SECTIONS = ['sec-upload','sec-processing','sec-review','sec-convert','sec-error'];
+function showSection(id) { SECTIONS.forEach(s => document.getElementById(s).classList.toggle('hidden', s !== id)); }
+function setStep(n) {
+    document.querySelectorAll('#steps .step').forEach(el => {
+        const s = +el.dataset.step;
+        el.classList.toggle('active', s === n);
+        el.classList.toggle('done', s < n);
+    });
+}
+
+// ===========================================================================
+// STEP 1: FILE UPLOAD
+// ===========================================================================
+(function(){
+    const drop = document.getElementById('drop-input');
+    const inp  = document.getElementById('file-input');
+    const info = document.getElementById('info-input');
+    const list = document.getElementById('file-list-input');
+
+    drop.addEventListener('click', () => inp.click());
+    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('dragover'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('dragover'));
+    drop.addEventListener('drop', e => {
+        e.preventDefault(); drop.classList.remove('dragover');
+        if (e.dataTransfer.files.length) { inp.files = e.dataTransfer.files; inp.dispatchEvent(new Event('change')); }
+    });
+    inp.addEventListener('change', () => {
+        if (!inp.files.length) return;
+        if (inp.files.length > 4) { alert('Maximum 4 images allowed.'); inp.value = ''; return; }
+        list.innerHTML = Array.from(inp.files).map(f =>
+            `<div class="flex items-center gap-2">
+                <svg class="w-4 h-4 text-blue-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                <span class="text-sm text-blue-800 font-medium truncate">${escHtml(f.name)}</span>
+                <span class="text-xs text-gray-400">(${(f.size/1024).toFixed(0)} KB)</span>
+            </div>`
+        ).join('');
+        info.classList.remove('hidden');
+        drop.classList.add('hidden');
+        document.getElementById('btn-extract').disabled = false;
+    });
+})();
+
+function clearFiles() {
+    document.getElementById('file-input').value = '';
+    document.getElementById('info-input').classList.add('hidden');
+    document.getElementById('drop-input').classList.remove('hidden');
+    document.getElementById('btn-extract').disabled = true;
+}
+
+// ===========================================================================
+// STEP 1: EXTRACT
+// ===========================================================================
+async function extractData() {
+    const inputFiles = document.getElementById('file-input').files;
+    if (!inputFiles.length) return;
+
+    setStep(1); showSection('sec-processing');
+
+    const fd = new FormData();
+    for (const f of inputFiles) fd.append('images', f);
+
+    try {
+        const res = await fetch('/api/extract', { method: 'POST', body: fd });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({ detail: 'Processing failed' }));
+            throw new Error(err.detail || 'Processing failed');
+        }
+        const data = await res.json();
+        sessionId = data.session_id;
+        currentColumns = data.columns;
+        editedRows = JSON.parse(JSON.stringify(data.rows));
+        lowConfCells = data.low_confidence_cells || [];
+        showReview(data);
+    } catch (e) {
+        showError(e.message);
+    }
+}
+
+// ===========================================================================
+// STEP 2: REVIEW
+// ===========================================================================
+function showReview(data) {
+    setStep(2); showSection('sec-review');
+
+    document.getElementById('txt-summary').textContent = data.summary || `Extracted ${data.rows.length} line items`;
+    document.getElementById('txt-doctype').textContent = data.document_type ? `Document type: ${data.document_type}` : '';
+
+    // Warnings
+    const warnSec = document.getElementById('sec-warnings');
+    if (data.warnings && data.warnings.length) {
+        warnSec.classList.remove('hidden');
+        document.getElementById('warnings-list').innerHTML = data.warnings.map(w => `<li>${escHtml(w)}</li>`).join('');
+    } else {
+        warnSec.classList.add('hidden');
+    }
+
+    // Math errors
+    mathErrorRows = new Set();
+    const mathSec = document.getElementById('sec-math-errors');
+    if (data.math_errors && data.math_errors.length) {
+        mathSec.classList.remove('hidden');
+        document.getElementById('math-errors-list').innerHTML = data.math_errors.map(e => {
+            mathErrorRows.add(e.row_index);
+            return `<li>Row ${e.sno} (${escHtml(e.item)}): ${escHtml(e.qty_found)} x ${escHtml(e.rate)} = ${escHtml(e.expected_amount)}, but Amount shows ${escHtml(e.amount)}</li>`;
+        }).join('');
+    } else {
+        mathSec.classList.add('hidden');
+    }
+
+    renderReviewTable();
+}
+
+function renderReviewTable() {
+    const cols = currentColumns;
+    document.getElementById('tbl-head').innerHTML =
+        '<tr>' + cols.map(c =>
+            `<th class="px-4 py-3 text-left font-medium text-gray-600 border-b whitespace-nowrap">${escHtml(c)}</th>`
+        ).join('') +
+        '<th class="px-2 py-3 border-b w-8"></th></tr>';
+
+    document.getElementById('tbl-body').innerHTML = editedRows.map((row, ri) => {
+        const isErrorRow = mathErrorRows.has(ri);
+        return '<tr class="border-b border-gray-100 hover:bg-gray-50 ' + (isErrorRow ? 'math-error' : '') + '">' +
+            cols.map((col, ci) => {
+                const isLow = lowConfCells.some(l => l.row === ri && l.column === col);
+                const val = row[col] ?? '';
+                return `<td class="px-4 py-2.5 editable-cell ${isLow ? 'low-confidence' : ''}"
+                            data-row="${ri}" data-col="${escAttr(col)}"
+                            onclick="editCell(this)"
+                            ${isLow ? 'title="Low confidence"' : ''}>${escHtml(String(val))}</td>`;
+            }).join('') +
+            `<td class="px-2 py-2.5 text-center">
+                <button onclick="deleteRow(${ri})" class="text-red-400 hover:text-red-600 text-xs" title="Delete row">&times;</button>
+            </td></tr>`;
+    }).join('');
+
+    document.getElementById('txt-rowcount').textContent = `${editedRows.length} rows`;
+}
+
+function editCell(td) {
+    if (td.contentEditable === 'true') return;
+    td.contentEditable = 'true';
+    td.focus();
+
+    // Select all text
+    const range = document.createRange();
+    range.selectNodeContents(td);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    function onBlur() {
+        td.contentEditable = 'false';
+        const ri = parseInt(td.dataset.row);
+        const col = td.dataset.col;
+        editedRows[ri][col] = td.textContent.trim();
+        revalidateMath();
+        td.removeEventListener('blur', onBlur);
+    }
+
+    function onKeydown(e) {
+        if (e.key === 'Enter') { e.preventDefault(); td.blur(); }
+        if (e.key === 'Escape') { td.textContent = editedRows[parseInt(td.dataset.row)][td.dataset.col] || ''; td.blur(); }
+    }
+
+    td.addEventListener('blur', onBlur);
+    td.addEventListener('keydown', onKeydown, { once: false });
+    td.addEventListener('blur', () => td.removeEventListener('keydown', onKeydown), { once: true });
+}
+
+function addRow() {
+    const newRow = {};
+    currentColumns.forEach(c => newRow[c] = '');
+    editedRows.push(newRow);
+    renderReviewTable();
+}
+
+function deleteRow(ri) {
+    editedRows.splice(ri, 1);
+    revalidateMath();
+    renderReviewTable();
+}
+
+// Client-side math validation
+function revalidateMath() {
+    mathErrorRows = new Set();
+    const cols = currentColumns;
+
+    // Find qty, rate, amount columns
+    let qtyCol = null, rateCol = null, amtCol = null;
+    for (const c of cols) {
+        const cl = c.toLowerCase();
+        if (!qtyCol && (cl.includes('qty') || cl.includes('quantity'))) qtyCol = c;
+        else if (!rateCol && (cl.includes('rate') || cl.includes('price') || cl.includes('mrp'))) rateCol = c;
+        else if (!amtCol && (cl.includes('amount') || cl.includes('total') || cl.includes('value')) && !cl.includes('gst') && !cl.includes('tax')) amtCol = c;
+    }
+
+    if (!qtyCol || !rateCol || !amtCol) return;
+
+    const errors = [];
+    editedRows.forEach((row, i) => {
+        const qty = parseQtyNumber(String(row[qtyCol] || ''));
+        const rate = parseNumber(String(row[rateCol] || ''));
+        const amt = parseNumber(String(row[amtCol] || ''));
+        if (qty && rate && amt && qty > 0 && rate > 0) {
+            const expected = qty * rate;
+            const tol = Math.max(Math.abs(amt) * 0.02, 1.0);
+            if (Math.abs(expected - amt) > tol) {
+                mathErrorRows.add(i);
+                errors.push({ row: i, qty: row[qtyCol], rate: row[rateCol], amt: row[amtCol], expected: expected.toFixed(2) });
+            }
+        }
+    });
+
+    const mathSec = document.getElementById('sec-math-errors');
+    if (errors.length) {
+        mathSec.classList.remove('hidden');
+        document.getElementById('math-errors-list').innerHTML = errors.map(e =>
+            `<li>Row ${e.row + 1}: ${escHtml(String(e.qty))} x ${escHtml(String(e.rate))} = ${e.expected}, but Amount shows ${escHtml(String(e.amt))}</li>`
+        ).join('');
+    } else {
+        mathSec.classList.add('hidden');
+    }
+
+    // Update row highlights
+    document.querySelectorAll('#tbl-body tr').forEach((tr, i) => {
+        tr.classList.toggle('math-error', mathErrorRows.has(i));
+    });
+}
+
+function parseNumber(val) {
+    if (!val) return null;
+    val = val.trim().replace(/,/g, '').replace(/%/g, '');
+    val = val.replace(/\s*[A-Za-z]+\s*$/, '').trim();
+    const n = parseFloat(val);
+    return isNaN(n) ? null : n;
+}
+
+function parseQtyNumber(val) {
+    if (!val) return null;
+    val = val.trim().replace(/,/g, '');
+    const m = val.match(/^([0-9]*\.?[0-9]+)/);
+    return m ? parseFloat(m[1]) : null;
+}
+
+// Download CSV
+function downloadCSV() {
+    if (!sessionId) return;
+    window.location.href = '/api/download-csv/' + sessionId;
+}
+
+// Confirm & save edits, then proceed to Step 3
+async function confirmData() {
+    // Save edits to backend
+    try {
+        const res = await fetch('/api/update-data', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: sessionId, rows: editedRows })
+        });
+        if (!res.ok) throw new Error('Failed to save data');
+    } catch (e) {
+        alert('Error saving data: ' + e.message);
+        return;
+    }
+
+    setStep(3);
+    showSection('sec-convert');
+}
+
+// ===========================================================================
+// STEP 3: TEMPLATE MAPPING
+// ===========================================================================
+(function(){
+    const drop = document.getElementById('drop-template');
+    const inp  = document.getElementById('file-template');
+    drop.addEventListener('click', () => inp.click());
+    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('dragover'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('dragover'));
+    drop.addEventListener('drop', e => {
+        e.preventDefault(); drop.classList.remove('dragover');
+        if (e.dataTransfer.files.length) { inp.files = e.dataTransfer.files; inp.dispatchEvent(new Event('change')); }
+    });
+    inp.addEventListener('change', () => {
+        if (!inp.files.length) return;
+        document.getElementById('name-template').textContent = inp.files[0].name;
+        document.getElementById('info-template').classList.remove('hidden');
+        drop.classList.add('hidden');
+        document.getElementById('btn-convert').disabled = false;
+    });
+})();
+
+function clearTemplate() {
+    document.getElementById('file-template').value = '';
+    document.getElementById('info-template').classList.add('hidden');
+    document.getElementById('drop-template').classList.remove('hidden');
+    document.getElementById('btn-convert').disabled = true;
+}
+
+async function convertToTemplate() {
+    const template = document.getElementById('file-template').files[0];
+    if (!template || !sessionId) return;
+
+    document.getElementById('btn-convert').disabled = true;
+    document.getElementById('btn-convert').textContent = 'Mapping...';
+
+    const fd = new FormData();
+    fd.append('template_file', template);
+    fd.append('session_id', sessionId);
+
+    try {
+        const res = await fetch('/api/convert', { method: 'POST', body: fd });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({ detail: 'Conversion failed' }));
+            throw new Error(err.detail || 'Conversion failed');
+        }
+        const data = await res.json();
+        templateColumns = data.template_columns;
+        currentMapping = data.mapping;
+        showMapping(data);
+    } catch (e) {
+        alert('Error: ' + e.message);
+    } finally {
+        document.getElementById('btn-convert').disabled = false;
+        document.getElementById('btn-convert').textContent = 'Map Columns';
+    }
+}
+
+function showMapping(data) {
+    document.getElementById('sec-mapping').classList.remove('hidden');
+
+    const grid = document.getElementById('mapping-grid');
+    grid.innerHTML = currentColumns.map(detCol => {
+        const mappedTo = currentMapping[detCol] || '';
+        const options = ['<option value="">(unmapped)</option>']
+            .concat(templateColumns.map(tc =>
+                `<option value="${escAttr(tc)}" ${tc === mappedTo ? 'selected' : ''}>${escHtml(tc)}</option>`
+            )).join('');
+
+        return `<div class="flex items-center gap-2 p-2 bg-gray-50 rounded-lg">
+            <span class="text-sm font-medium text-gray-700 min-w-0 truncate flex-1" title="${escAttr(detCol)}">${escHtml(detCol)}</span>
+            <svg class="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/>
+            </svg>
+            <select data-det-col="${escAttr(detCol)}" class="mapping-select text-sm border rounded-lg px-2 py-1.5 flex-1 min-w-0 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                ${options}
+            </select>
+        </div>`;
+    }).join('');
+
+    // Show unmapped template columns info
+    const unmapped = data.unmapped_template || [];
+    if (unmapped.length) {
+        grid.innerHTML += `<div class="col-span-2 mt-2 p-3 bg-amber-50 rounded-lg text-sm text-amber-800">
+            <strong>Unmapped template columns:</strong> ${unmapped.map(c => escHtml(c)).join(', ')}
+        </div>`;
+    }
+
+    // Auto-show preview
+    showMappedPreview(data.preview_rows, data.template_columns);
+}
+
+async function applyMapping() {
+    // Read current mapping from dropdowns
+    const newMapping = {};
+    document.querySelectorAll('.mapping-select').forEach(sel => {
+        const detCol = sel.dataset.detCol;
+        newMapping[detCol] = sel.value || null;
+    });
+    currentMapping = newMapping;
+
+    try {
+        const res = await fetch('/api/update-mapping', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: sessionId, mapping: newMapping })
+        });
+        if (!res.ok) throw new Error('Failed to update mapping');
+        const data = await res.json();
+        showMappedPreview(data.preview_rows, data.template_columns);
+    } catch (e) {
+        alert('Error: ' + e.message);
+    }
+}
+
+function showMappedPreview(rows, cols) {
+    document.getElementById('sec-mapped-preview').classList.remove('hidden');
+
+    document.getElementById('mapped-tbl-head').innerHTML =
+        '<tr>' + cols.map(c =>
+            `<th class="px-4 py-3 text-left font-medium text-gray-600 border-b whitespace-nowrap">${escHtml(c)}</th>`
+        ).join('') + '</tr>';
+
+    document.getElementById('mapped-tbl-body').innerHTML = rows.map(row =>
+        '<tr class="border-b border-gray-100 hover:bg-gray-50">' +
+        cols.map(col => `<td class="px-4 py-2.5">${escHtml(String(row[col] ?? ''))}</td>`).join('') +
+        '</tr>'
+    ).join('');
+
+    document.getElementById('txt-mapped-rowcount').textContent = `${rows.length} rows`;
+}
+
+function downloadExcel() {
+    if (!sessionId) return;
+    window.location.href = '/api/download-excel/' + sessionId;
+}
+
+// ===========================================================================
+// HELPERS
+// ===========================================================================
+function showError(msg) {
+    document.getElementById('txt-error').textContent = msg;
+    showSection('sec-error');
+}
+
+function startOver() {
+    sessionId = null;
+    currentColumns = [];
+    editedRows = [];
+    mathErrorRows = new Set();
+    lowConfCells = [];
+    templateColumns = [];
+    currentMapping = {};
+    clearFiles();
+    clearTemplate();
+    document.getElementById('sec-mapping').classList.add('hidden');
+    document.getElementById('sec-mapped-preview').classList.add('hidden');
+    setStep(1);
+    showSection('sec-upload');
+}
+
+function escHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function escAttr(s) { return s.replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+</script>
+
+</body>
+</html>
